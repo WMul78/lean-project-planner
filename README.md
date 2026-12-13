@@ -36,3 +36,9 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Taakformulier en taakvoortgang publiceren
+
+Voer vóór de frontend-deploy het volledige [SQL-script voor taakvoortgang](supabase/migrations/202612130002_task_progress.sql) uit in de Supabase SQL Editor. De migratie voegt een veld toe voor het afgeronde percentage en maakt de planningstotalen per project en taak beschikbaar. Bestaande taken met een expliciete afgerondmarkering blijven afgerond. Andere bestaande taken beginnen op 0% handmatige voortgang. De geplande uren blijven beschikbaar.
+
+Test daarna de Vercel-preview. Voeg een taak met een schatting van 2 uur toe, plan 2 uur in de toekomst en stel de taakvoortgang in op 50%. Controleer dat de taak **100% ingepland** en **50% afgerond** toont, ook na herladen. Controleer ook dat afgeronde taken bij 100% worden verborgen als die optie aanstaat.

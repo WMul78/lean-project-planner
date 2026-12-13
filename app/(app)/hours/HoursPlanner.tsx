@@ -7,7 +7,6 @@ import { supabase } from "@/lib/supabaseClient";
 import { getActiveWorkspace, requireUser } from "@/app/lib/appContext";
 
 type ProjectStatus = "proposed" | "active" | "done" | "archived";
-type TodoAutoStatus = "proposed" | "active" | "done";
 
 type ProjectRow = {
   id: string;
@@ -21,10 +20,10 @@ type TodoRow = {
   title: string;
   assigned_to: string | null;
   estimated_minutes: number | null;
-  executed_minutes: number | null;
-  auto_status: TodoAutoStatus;
+  completion_percent: number | null;
+  is_done: boolean;
 
-  // attached client-side (since todo_status_auto has no workspace_id)
+  // Attached client-side after filtering projects by workspace.
   projects: { id: string; name: string; status: ProjectStatus } | null;
 };
 
@@ -100,9 +99,6 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
     return result;
   }, [entries]);
 
-  // Executed minutes per todo (from view)
-  const [executedByTodo, setExecutedByTodo] = useState<Record<string, number>>({});
-
   const todayISO = useMemo(() => iso(new Date()), []);
   const [mobileDayIndex, setMobileDayIndex] = useState(0); // 0..4
   const mobileDay = days[mobileDayIndex];
@@ -143,9 +139,9 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
         const projectsById = new Map(projectRows.map(project => [project.id, project]));
         const projectIds = [...projectsById.keys()];
         const taskQuery = projectIds.length
-          ? supabase.from("todo_status_auto")
-              .select("id,project_id,title,assigned_to,estimated_minutes,executed_minutes,auto_status")
-              .in("project_id", projectIds).neq("auto_status", "proposed").abortSignal(signal)
+          ? supabase.from("todos")
+              .select("id,project_id,title,assigned_to,estimated_minutes,completion_percent,is_done")
+              .in("project_id", projectIds).abortSignal(signal)
           : Promise.resolve({ data: [], error: null });
 
         // Include all projects (and weekend entries) in the personal week total.
@@ -181,7 +177,6 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
         setProjectName(projectId ? projectRows[0].name : "");
         setTodos(enriched);
         setEntries(weekEntries);
-        setExecutedByTodo(Object.fromEntries(enriched.map(todo => [todo.id, todo.executed_minutes ?? 0])));
       } catch (error) {
         if (!signal.aborted) {
           console.error("Could not load hours planner:", error);
@@ -272,10 +267,7 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
   }
 
   function todoProgress(todo: TodoRow) {
-    const planned = todo.estimated_minutes ?? 0;
-    if (planned <= 0) return null;
-    const exec = executedByTodo[todo.id] ?? 0;
-    return Math.min(100, Math.round((exec / planned) * 100));
+    return todo.completion_percent ?? (todo.is_done ? 100 : 0);
   }
 
   function nextWeek() {
@@ -405,8 +397,7 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
                           <div className="text-gray-900">{t.title}</div>
                           <div className="text-xs text-gray-500 flex gap-2 flex-wrap mt-1">
                             {t.estimated_minutes ? <span>Est: {minutesToHoursText(t.estimated_minutes)}</span> : null}
-                            {typeof todoProgress(t) === "number" ? <span>Progress: {todoProgress(t)}%</span> : null}
-                            <span className="opacity-70">• {t.auto_status}</span>
+                            <span>{todoProgress(t)}% afgerond</span>
                           </div>
                         </td>
 
@@ -478,7 +469,7 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
                           {t.title}
                         </div>
                         <div className="text-xs text-gray-500">
-                        {t.estimated_minutes ? `Est: ${minutesToHoursText(t.estimated_minutes)}` : "No estimate"} • {t.auto_status}
+                        {t.estimated_minutes ? `Est: ${minutesToHoursText(t.estimated_minutes)}` : "No estimate"} · {todoProgress(t)}% afgerond
                        </div>
                       </div>
 

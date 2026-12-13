@@ -48,7 +48,7 @@ type Project = {
   workspace_id?: string | null;
 };
 
-type TodoAuto = {
+type Task = {
   id: string;
   project_id: string;
   title: string;
@@ -56,8 +56,8 @@ type TodoAuto = {
   inserted_at: string;
   assigned_to: string | null;
   estimated_minutes: number | null;
-  executed_minutes: number | null;
-  auto_status: "proposed" | "active" | "done";
+  is_done: boolean;
+  completion_percent: number | null;
   phase: string | null;
   sort_order: number | null;
 };
@@ -90,20 +90,38 @@ function hoursInputToMinutes(txt: string) {
   const clean = txt.replace(",", ".").trim();
   if (!clean) return null;
   const n = Number(clean);
-  if (Number.isNaN(n) || n < 0) return null;
+  if (!Number.isFinite(n) || n < 0) return null;
   return Math.round(n * 60);
 }
 
-function calcPct(executed: number, planned: number) {
-  if (!planned || planned <= 0) return null;
-  return Math.min(100, Math.round((executed / planned) * 100));
+function getCompletion(task: Task) {
+  return task.completion_percent ?? (task.is_done ? 100 : 0);
 }
+
+const taskSortOptions = {
+  newest: "Nieuwste eerst",
+  oldest: "Oudste eerst",
+  title: "Titel (A–Z)",
+  manual: "Handmatige volgorde",
+};
+type TaskSort = keyof typeof taskSortOptions;
+
+const taskFieldClass = "w-full min-w-0 rounded-md border border-gray-300 bg-white px-3 py-2 text-sm";
+
 
 function clampPhase(projectType: ProjectType | null | undefined, phase: string | null | undefined) {
   if (!projectType || projectType === "standard") return null;
   if (!phase) return null;
   const allowed = new Set(PHASES[projectType].map((p) => p.value));
   return allowed.has(phase) ? phase : null;
+}
+
+function PlanningAmount({ minutes, estimate }: { minutes?: number; estimate: number }) {
+  if (minutes === undefined) return <p className="text-sm text-gray-500">Planning niet beschikbaar</p>;
+  if (estimate <= 0) return <p className="text-sm">{minutesToHoursText(minutes)} ingepland · geen schatting</p>;
+  const percent = Math.floor(minutes / estimate * 100);
+  return <ProgressBar value={Math.min(100, percent)}
+    label={`${minutesToHoursText(minutes)} / ${minutesToHoursText(estimate)} (${percent}% ingepland)`} />;
 }
 
 export default function ProjectDetailPage() {
@@ -116,20 +134,20 @@ export default function ProjectDetailPage() {
   const [projectMemberRole, setProjectMemberRole] = useState<string | null>(null);
 
   const [project, setProject] = useState<Project | null>(null);
-  const [todos, setTodos] = useState<TodoAuto[]>([]);
-  const todosRef = useRef<TodoAuto[]>([]);
+  const [todos, setTodos] = useState<Task[]>([]);
+  const todosRef = useRef<Task[]>([]);
   useEffect(() => {
     todosRef.current = todos;
   }, [todos]);
 
   const [members, setMembers] = useState<Member[]>([]);
-  const [newTodoTitle, setNewTodoTitle] = useState("");
-
-  const [plannedMinutes, setPlannedMinutes] = useState<number>(0);
-  const [executedMinutes, setExecutedMinutes] = useState<number>(0);
-
-  // UI prefs
-  const [hideDoneTasks, setHideDoneTasks] = useState<boolean>(true);
+  const [taskSort, setTaskSort] = useState<TaskSort>("newest");
+  const [hideDoneTasks, setHideDoneTasks] = useState(true);
+  const [addingTask, setAddingTask] = useState(false);
+  const addInFlight = useRef(false);
+  const [taskFormError, setTaskFormError] = useState("");
+  const [taskLoadError, setTaskLoadError] = useState("");
+  const [schedule, setSchedule] = useState<{ total: number; tasks: Record<string, number> } | null>(null);
 
   // drag & drop state
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -175,22 +193,17 @@ useEffect(() => {
 
   const isStakeholder = useMemo(() => workspaceRole === "stakeholder", [workspaceRole]);
 
-  const filteredTodos = useMemo(() => {
-    if (!hideDoneTasks) return todos;
-    return todos.filter((t) => t.auto_status !== "done");
-  }, [todos, hideDoneTasks]);
-
+  const canReorder = canEditTodos && taskSort === "manual";
   const sortedTodos = useMemo(() => {
-    // stable sort: sort_order first, then inserted_at
-    const arr = [...filteredTodos];
-    arr.sort((a, b) => {
-      const ao = a.sort_order ?? 1_000_000;
-      const bo = b.sort_order ?? 1_000_000;
-      if (ao !== bo) return ao - bo;
-      return a.inserted_at < b.inserted_at ? -1 : 1;
+    return todos.filter(task => !hideDoneTasks || getCompletion(task) < 100).sort((a, b) => {
+      const byDate = Date.parse(a.inserted_at) - Date.parse(b.inserted_at);
+      if (taskSort === "newest") return -byDate || b.id.localeCompare(a.id);
+      if (taskSort === "oldest") return byDate || a.id.localeCompare(b.id);
+      if (taskSort === "title") return a.title.localeCompare(b.title, "nl") || -byDate;
+      const byPosition = (a.sort_order ?? Infinity) - (b.sort_order ?? Infinity);
+      return byPosition || byDate || a.id.localeCompare(b.id);
     });
-    return arr;
-  }, [filteredTodos]);
+  }, [todos, hideDoneTasks, taskSort]);
 
   const labelForUser = useCallback(
     (uid: string) => {
@@ -251,45 +264,33 @@ useEffect(() => {
       .eq("user_id", user.id)
       .maybeSingle();
 
-    setProjectMemberRole((pm as any)?.role ?? null);
+    setProjectMemberRole(pm?.role ?? null);
   }
 
 
 
   
   async function loadTodos() {
-    const { data, error } = await supabase
-      .from("todo_status_auto")
-      .select("id,project_id,title,description,inserted_at,assigned_to,estimated_minutes,executed_minutes,auto_status,phase,sort_order")
+    const { data, error } = await supabase.from("todos")
+      .select("id,project_id,title,description,inserted_at,assigned_to,estimated_minutes,is_done,completion_percent,phase,sort_order")
       .eq("project_id", projectId);
-
     if (error) {
-      console.error("Load todos failed:", error);
-      setTodos([]);
+      console.error("Load tasks failed:", error);
+      setTaskLoadError("De taken konden niet worden geladen. Controleer of de Supabase-migratie voor taakvoortgang is uitgevoerd.");
       return;
     }
-
-    setTodos(((data as any) ?? []) as TodoAuto[]);
+    setTaskLoadError("");
+    setTodos(data ?? []);
   }
 
   async function loadTotals(pid: string) {
-    const { data: plan, error: planErr } = await supabase
-      .from("project_planned_totals")
-      .select("planned_minutes")
-      .eq("project_id", pid)
-      .maybeSingle();
-
-    if (planErr) console.error("Load planned totals error:", planErr);
-    setPlannedMinutes((plan as any)?.planned_minutes ?? 0);
-
-    const { data: exec, error: execErr } = await supabase
-      .from("project_executed_totals")
-      .select("executed_minutes")
-      .eq("project_id", pid)
-      .maybeSingle();
-
-    if (execErr) console.error("Load executed totals error:", execErr);
-    setExecutedMinutes((exec as any)?.executed_minutes ?? 0);
+    const { data, error } = await supabase.rpc("project_schedule_totals", { p_project_id: pid });
+    if (error) {
+      console.error("Load schedule failed:", error);
+      setSchedule(null);
+      return;
+    }
+    setSchedule(data);
   }
 
   async function loadWorkspaceMembers() {
@@ -307,13 +308,18 @@ useEffect(() => {
       return;
     }
 
-    setMembers(
-      ((data as any[]) ?? []).map((r) => ({
-        id: r.user_id,
-        full_name: r.profiles?.full_name || r.user_id.slice(0, 8),
-        email: r.profiles?.email ?? null,
-      }))
-    );
+    const rows = (data ?? []) as {
+      user_id: string;
+      profiles: Omit<Member, "id"> | Omit<Member, "id">[] | null;
+    }[];
+    setMembers(rows.map(row => {
+      const profile = Array.isArray(row.profiles) ? row.profiles[0] : row.profiles;
+      return {
+        id: row.user_id,
+        full_name: profile?.full_name || row.user_id.slice(0, 8),
+        email: profile?.email ?? null,
+      };
+    }));
   }
 
   async function refreshAll() {
@@ -343,7 +349,7 @@ useEffect(() => {
         return;
       }
 
-      setMessages(((data as any) ?? []) as ProjectMessage[]);
+      setMessages((data ?? []) as ProjectMessage[]);
     } finally {
       setMsgLoading(false);
     }
@@ -363,7 +369,7 @@ useEffect(() => {
       return;
     }
 
-    setLastReadAt((data as any)?.last_read_at ?? null);
+    setLastReadAt(data?.last_read_at ?? null);
   }
 
   async function markChatRead(pid: string, uid: string) {
@@ -461,7 +467,7 @@ useEffect(() => {
           filter: `project_id=eq.${projectId}`,
         },
         (payload) => {
-          const msg = payload.new as any as ProjectMessage;
+          const msg = payload.new as ProjectMessage;
 
           setMessages((cur) => {
             if (cur.some((x) => x.id === msg.id)) return cur;
@@ -479,32 +485,64 @@ useEffect(() => {
   }, [projectId]);
 
   // ---- Todos CRUD ----
-  async function addTodo(e: React.FormEvent) {
-    e.preventDefault();
-    if (!canEditTodos) return;
-    if (!project) return;
+  async function addTodo(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canEditTodos || !project || addInFlight.current) return;
 
-    const clean = newTodoTitle.trim();
-    if (!clean) return;
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const title = String(values.get("title") ?? "").trim();
+    const hours = String(values.get("hours") ?? "").trim();
+    const minutes = hoursInputToMinutes(hours);
+    if (!title || (hours && (minutes === null || !Number.isSafeInteger(minutes) || minutes > 2147483647))) {
+      setTaskFormError(!title ? "Vul een titel in." : "Vul een geldige urenschatting in, bijvoorbeeld 1,5.");
+      return;
+    }
 
-    const current = todosRef.current.filter((t) => t.project_id === projectId);
-    const maxSort = current.reduce((mx, t) => Math.max(mx, t.sort_order ?? 0), 0);
+    const maxSort = todosRef.current.filter(task => task.project_id === projectId)
+      .reduce((max, task) => Math.max(max, task.sort_order ?? 0), 0);
+    addInFlight.current = true;
+    setAddingTask(true);
+    setTaskFormError("");
+    try {
+      const { error } = await supabase.from("todos").insert({
+        title,
+        description: String(values.get("description") ?? "").trim() || null,
+        project_id: projectId,
+        assigned_to: String(values.get("assignee") ?? "") || null,
+        estimated_minutes: minutes,
+        sort_order: maxSort + 1,
+        phase: clampPhase(project.project_type, String(values.get("phase") ?? "")),
+      });
+      if (error) {
+        setTaskFormError("De taak kon niet worden toegevoegd. " + error.message);
+        return;
+      }
+      form.reset();
+      await refreshAll();
+    } finally {
+      addInFlight.current = false;
+      setAddingTask(false);
+    }
+  }
 
-    const defaultPhase = project.project_type && project.project_type !== "standard" ? clampPhase(project.project_type, project.phase) : null;
+  async function updateCompletion(task: Task, text: string) {
+    const value = Number(text);
+    if (!canEditTodos) return false;
+    if (!text.trim() || !Number.isInteger(value) || value < 0 || value > 100) {
+      alert("Vul een heel percentage van 0 tot en met 100 in.");
+      return false;
+    }
+    if (value === getCompletion(task)) return true;
 
-    const { error } = await supabase.from("todos").insert({
-      title: clean,
-      project_id: projectId,
-      assigned_to: null,
-      estimated_minutes: null,
-      sort_order: maxSort + 1,
-      phase: defaultPhase,
-    });
-
-    if (error) return alert("No permission or error: " + error.message);
-
-    setNewTodoTitle("");
-    await refreshAll();
+    const changes = { completion_percent: value, is_done: value === 100 };
+    const { error } = await supabase.from("todos").update(changes).eq("id", task.id).select("id").single();
+    if (error) {
+      alert("De voortgang is niet opgeslagen. " + error.message);
+      return false;
+    }
+    setTodos(current => current.map(item => item.id === task.id ? { ...item, ...changes } : item));
+    return true;
   }
 
   async function removeTodo(todoId: string) {
@@ -565,18 +603,18 @@ async function updateTodoDescription(todoId: string, value: string) {
   }
 
   function onDragStart(todoId: string) {
-    if (!canEditTodos) return;
+    if (!canReorder) return;
     setDraggingId(todoId);
   }
 
   function onDragOver(todoId: string) {
-    if (!canEditTodos) return;
+    if (!canReorder) return;
     if (!draggingId || draggingId === todoId) return;
     setDragOverId(todoId);
   }
 
   async function onDrop(todoId: string) {
-    if (!canEditTodos) return;
+    if (!canReorder) return;
     const fromId = draggingId;
     const toId = todoId;
     setDragOverId(null);
@@ -593,7 +631,14 @@ async function updateTodoDescription(todoId: string, value: string) {
     const [moved] = next.splice(fromIdx, 1);
     next.splice(toIdx, 0, moved);
 
-    const optimistic = next.map((t, idx) => ({ ...t, sort_order: idx + 1 }));
+    const positions = new Map(next.map((task, index) => [cur[index].id, task]));
+    const manualOrder = [...todos].sort((a, b) =>
+      ((a.sort_order ?? Infinity) - (b.sort_order ?? Infinity)) ||
+      Date.parse(a.inserted_at) - Date.parse(b.inserted_at) || a.id.localeCompare(b.id)
+    );
+    const optimistic = manualOrder.map((task, index) => ({
+      ...(positions.get(task.id) ?? task), sort_order: index + 1,
+    }));
     setTodos((prev) => {
       const map = new Map(optimistic.map((t) => [t.id, t]));
       return prev.map((t) => map.get(t.id) ?? t);
@@ -620,9 +665,10 @@ async function updateTodoDescription(todoId: string, value: string) {
     );
   }
 
-  const planned = plannedMinutes ?? 0;
-  const executed = executedMinutes ?? 0;
-  const percent = calcPct(executed, planned);
+  const estimate = todos.reduce((sum, task) => sum + (task.estimated_minutes ?? 0), 0);
+  const completion = todos.length
+    ? Math.floor(todos.reduce((sum, task) => sum + getCompletion(task), 0) / todos.length)
+    : null;
 
   const statusClass = `${badgeBase} ${badgeClassForStatus(project.status)}`;
   const prioClass = `${badgeBase} ${badgeClassForPriority(project.priority)}`;
@@ -664,76 +710,97 @@ async function updateTodoDescription(todoId: string, value: string) {
         </div>
       </header>
 
-      {/* ✅ Progress (restored exactly) */}
-      <section className="mt-6 rounded-lg border bg-white p-4">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <div className="font-semibold">Progress</div>
-            <div className="text-xs text-gray-500">
-              Status of tasks is automatically calculated based on hours logged up to today.
-            </div>
-          </div>
-          <div className="text-sm text-gray-700">
-            {minutesToHoursText(executed)} / {minutesToHoursText(planned)}
-          </div>
+      <section className="mt-6 grid gap-4 rounded-lg border bg-white p-4 sm:grid-cols-2" aria-label="Projectvoortgang">
+        <div>
+          <h2 className="font-semibold">Ingepland</h2>
+          <div className="mt-2"><PlanningAmount minutes={schedule?.total} estimate={estimate} /></div>
         </div>
-
-        <div className="mt-3">
-          {percent === null ? (
-            <div className="text-sm text-gray-500">No estimate yet (planned = 0)</div>
-          ) : (
-            <ProgressBar value={percent} label={`${minutesToHoursText(executed)} / ${minutesToHoursText(planned)} (${percent}%)`} />
-          )}
+        <div>
+          <h2 className="font-semibold">Afgerond</h2>
+          <div className="mt-2">
+            {completion === null ? <p className="text-sm text-gray-500">Nog geen voortgang beschikbaar</p> :
+              <ProgressBar value={completion} label={`${completion}% afgerond · gemiddelde van alle taken`} />}
+          </div>
         </div>
       </section>
 
-      {/* Tasks (exact same as old) */}
+      {canEditTodos && (
+        <section className="mt-6 rounded-lg border border-blue-200 bg-blue-50 p-4 text-gray-900" aria-labelledby="new-task-heading">
+          <h2 id="new-task-heading" className="font-semibold">Nieuwe taak</h2>
+          <form onSubmit={addTodo} key={projectId} className="mt-3">
+            <fieldset disabled={addingTask} className="grid gap-3">
+              <label className="grid gap-1 text-sm font-medium">
+                Titel
+                <input name="title" className={taskFieldClass} placeholder="Wat moet er gebeuren?" required />
+              </label>
+              <label className="grid gap-1 text-sm font-medium">
+                Omschrijving (optioneel)
+                <textarea name="description" rows={2} className={taskFieldClass} />
+              </label>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <label className="grid gap-1 text-sm font-medium">
+                  Geschatte uren
+                  <input name="hours" inputMode="decimal" placeholder="Bijv. 1,5" className={taskFieldClass} />
+                </label>
+                <label className="grid gap-1 text-sm font-medium">
+                  Toewijzen aan
+                  <select name="assignee" className={taskFieldClass}>
+                    <option value="">Niet toegewezen</option>
+                    {members.map(member => <option key={member.id} value={member.id}>{member.full_name}</option>)}
+                  </select>
+                </label>
+                {canShowPhaseOnTodos && (
+                  <label className="grid gap-1 text-sm font-medium">
+                    Fase
+                    <select name="phase" defaultValue={clampPhase(project.project_type, project.phase) ?? ""} className={taskFieldClass}>
+                      <option value="">Geen fase</option>
+                      {PHASES[project.project_type as Exclude<ProjectType, "standard">].map(phase =>
+                        <option key={phase.value} value={phase.value}>{phase.label}</option>
+                      )}
+                    </select>
+                  </label>
+                )}
+              </div>
+              {taskFormError && <p role="alert" className="text-sm text-red-700">{taskFormError}</p>}
+              <div><Button type="submit" variant="cta" disabled={addingTask}>{addingTask ? "Taak opslaan…" : "Taak toevoegen"}</Button></div>
+            </fieldset>
+          </form>
+        </section>
+      )}
+
       <section className="mt-6 rounded-lg border bg-white p-4">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <div className="font-semibold">Tasks</div>
-            <div className="text-xs text-gray-500">
-              Drag & drop to change order. “Done” is based on logged hours (100%).
-            </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-semibold">Taken</h2>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-2 text-sm">
+              Sorteren
+              <select value={taskSort} className="rounded-md border px-2 py-1"
+                onChange={event => setTaskSort(event.target.value as TaskSort)}>
+                {Object.entries(taskSortOptions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" className="accent-blue-600" checked={hideDoneTasks}
+                onChange={event => setHideDoneTasks(event.target.checked)} />
+              Afgeronde taken verbergen
+            </label>
           </div>
-
-          <label className="text-sm flex items-center gap-2 select-none">
-            <input
-              type="checkbox"
-              className="accent-blue-600"
-              checked={hideDoneTasks}
-              onChange={(e) => setHideDoneTasks(e.target.checked)}
-            />
-            Hide done tasks
-          </label>
         </div>
-
-        <form onSubmit={addTodo} className="mt-4 flex gap-2">
-          <input
-            className="flex-1 border rounded-md px-3 py-2"
-            placeholder={canEditTodos ? "Add a task…" : "You don’t have permission to add tasks"}
-            value={newTodoTitle}
-            onChange={(e) => setNewTodoTitle(e.target.value)}
-            disabled={!canEditTodos}
-          />
-          <Button type="submit" disabled={!canEditTodos}>
-            Add
-          </Button>
-        </form>
-
+        {canReorder && <p className="mt-2 text-sm text-gray-500">Versleep taken om hun volgorde te wijzigen.</p>}
+        {taskLoadError && <p className="mt-3 text-sm text-red-700" role="alert">{taskLoadError}</p>}
         <div className="mt-4 grid gap-2">
           {sortedTodos.length === 0 ? (
             <div className="text-sm text-gray-500">No tasks</div>
           ) : (
             sortedTodos.map((t) => {
-              const pctTodo = calcPct(t.executed_minutes ?? 0, t.estimated_minutes ?? 0);
+              const completed = getCompletion(t);
               const isDragging = draggingId === t.id;
               const isOver = dragOverId === t.id;
 
               return (
                 <div
                   key={t.id}
-                  draggable={canEditTodos}
+                  draggable={canReorder}
                   onDragStart={() => onDragStart(t.id)}
                   onDragOver={(e) => {
                     e.preventDefault();
@@ -749,7 +816,7 @@ async function updateTodoDescription(todoId: string, value: string) {
                   }}
                   className={[
                     "rounded-md border bg-white p-2 sm:p-3",
-                    canEditTodos ? "cursor-move" : "cursor-default",
+                    canReorder ? "cursor-move" : "cursor-default",
                     isDragging ? "opacity-60" : "",
                     isOver ? "ring-2 ring-blue-300" : "",
                   ].join(" ")}
@@ -760,15 +827,9 @@ async function updateTodoDescription(todoId: string, value: string) {
                           {t.title}
                         </div>
                       <div className="mt-1 flex flex-wrap gap-2">
-                        <span className={metaBadgeClass()}>status: {t.auto_status}</span>
-                        {t.estimated_minutes ? (
-                          <span className={metaBadgeClass()}>
-                            {minutesToHoursText(t.executed_minutes)} / {minutesToHoursText(t.estimated_minutes)}{" "}
-                            {pctTodo === null ? "" : `(${pctTodo}%)`}
-                          </span>
-                        ) : (
-                          <span className={metaBadgeClass()}>no estimate</span>
-                        )}
+                        <span className={metaBadgeClass()}>
+                          {completed === 100 ? "Afgerond" : completed === 0 ? "Niet gestart" : "In uitvoering"}
+                        </span>
                         {canShowPhaseOnTodos ? <span className={metaBadgeClass()}>phase: {t.phase ?? "—"}</span> : null}
                       </div>
                     </div>
@@ -855,14 +916,35 @@ async function updateTodoDescription(todoId: string, value: string) {
                     )}
                   </div>
 
-                  {t.estimated_minutes && pctTodo !== null ? (
-                    <div className="mt-3">
-                      <ProgressBar
-                        value={pctTodo}
-                        label={`${minutesToHoursText(t.executed_minutes)} / ${minutesToHoursText(t.estimated_minutes)} (${pctTodo}%)`}
-                      />
+                  <div className="mt-4 grid gap-3 border-t pt-3 sm:grid-cols-2">
+                    <div>
+                      <p className="mb-1 text-sm font-medium">Ingepland</p>
+                      <PlanningAmount minutes={schedule ? schedule.tasks[t.id] ?? 0 : undefined} estimate={t.estimated_minutes ?? 0} />
                     </div>
-                  ) : null}
+                    <div>
+                      <ProgressBar value={completed} label={`${completed}% afgerond`} />
+                      {canEditTodos && (
+                        <label className="mt-2 flex items-center gap-2 text-sm">
+                          Afgerond (%)
+                          <input type="number" min={0} max={100} step={1} key={completed} defaultValue={completed}
+                            aria-label={`Afgerond percentage voor ${t.title}`}
+                            className="w-20 rounded-md border px-2 py-1"
+                            onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }}
+                            onBlur={async event => {
+                              const input = event.currentTarget;
+                              if (input.readOnly) return;
+                              input.readOnly = true;
+                              try {
+                                if (!(await updateCompletion(t, input.value))) input.value = String(completed);
+                              } finally {
+                                input.readOnly = false;
+                              }
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  </div>
                 </div>
               );
             })
