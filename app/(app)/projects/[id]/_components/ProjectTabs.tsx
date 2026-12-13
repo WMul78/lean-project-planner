@@ -37,9 +37,9 @@ export default function ProjectTabs({
   const leanActive = pathname === resolvedLeanHref || pathname.startsWith(resolvedLeanHref + "/");
 
   return (
-    <div className="flex items-center justify-between gap-3 border-b pb-3 mb-4">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3 mb-4">
       {/* Left side: Back + Lean */}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" onClick={() => router.push(backHref)}>
           ← Back
         </Button>
@@ -49,6 +49,10 @@ export default function ProjectTabs({
           onClick={() => router.push(resolvedLeanHref)}
         >
           Lean
+        </Button>
+
+        <Button variant="outline" onClick={() => router.push(`/projects/${projectId}/hours`)}>
+          Uren plannen
         </Button>
       </div>
 
