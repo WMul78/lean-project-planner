@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { completionFromPlanning, type PlanningProgress } from "@/app/lib/planningProgress";
 import Button from "@/app/components/Button";
 import { supabase } from "@/lib/supabaseClient";
 import { getActiveWorkspace, requireUser } from "@/app/lib/appContext";
@@ -20,8 +21,6 @@ type TodoRow = {
   title: string;
   assigned_to: string | null;
   estimated_minutes: number | null;
-  completion_percent: number | null;
-  is_done: boolean;
 
   // Attached client-side after filtering projects by workspace.
   projects: { id: string; name: string; status: ProjectStatus } | null;
@@ -87,6 +86,7 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
   const [weekStart, setWeekStart] = useState<Date>(() => startOfWeekMonday(new Date()));
   const days = useMemo(() => Array.from({ length: 5 }, (_, i) => addDays(weekStart, i)), [weekStart]); // Mon–Fri
 
+  const [planning, setPlanning] = useState<PlanningProgress | null>(null);
   const [todos, setTodos] = useState<TodoRow[]>([]);
   const [entries, setEntries] = useState<EntryCell[]>([]);
 
@@ -140,7 +140,7 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
         const projectIds = [...projectsById.keys()];
         const taskQuery = projectIds.length
           ? supabase.from("todos")
-              .select("id,project_id,title,assigned_to,estimated_minutes,completion_percent,is_done")
+              .select("id,project_id,title,assigned_to,estimated_minutes")
               .in("project_id", projectIds).abortSignal(signal)
           : Promise.resolve({ data: [], error: null });
 
@@ -150,9 +150,12 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
           .eq("workspace_id", ws.workspaceId).eq("user_id", user.id)
           .gte("entry_date", iso(weekStart)).lte("entry_date", iso(addDays(weekStart, 6)))
           .order("id").abortSignal(signal);
-        const [{ data: tasks, error: taskError }, firstPage] = await Promise.all([
+        const [{ data: tasks, error: taskError }, firstPage, progress] = await Promise.all([
           taskQuery,
           entryQuery.range(0, 499),
+          projectIds.length
+            ? supabase.rpc("planning_progress", { p_project_ids: projectIds }).abortSignal(signal)
+            : Promise.resolve({ data: null, error: null }),
         ]);
         if (taskError) throw taskError;
         if (firstPage.error) throw firstPage.error;
@@ -175,6 +178,8 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
         setWorkspaceId(ws.workspaceId);
         setUserId(user.id);
         setProjectName(projectId ? projectRows[0].name : "");
+        if (progress.error) console.error("Could not load planning progress:", progress.error);
+        setPlanning(progress.error ? null : progress.data);
         setTodos(enriched);
         setEntries(weekEntries);
       } catch (error) {
@@ -222,6 +227,7 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
           .eq("id", existing.id).select("id").single();
         if (error) throw error;
         setEntries(current => current.filter(entry => entry.id !== existing.id));
+        adjustProgress(todo.id, dateISO, -existing.minutes);
         input.value = "";
         return;
       }
@@ -241,6 +247,7 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
         .single();
       if (error) throw error;
       setEntries(current => [...current.filter(entry => entry.id !== data.id), data as EntryCell]);
+      adjustProgress(todo.id, dateISO, data.minutes - (existing?.minutes ?? 0));
       input.value = minutesToHoursInput(data.minutes);
     } catch (error) {
       console.error("Could not save planned hours:", error);
@@ -266,8 +273,28 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
     0);
   }
 
-  function todoProgress(todo: TodoRow) {
-    return todo.completion_percent ?? (todo.is_done ? 100 : 0);
+  function adjustProgress(taskId: string, date: string, delta: number) {
+    setPlanning(current => {
+      if (!current) return current;
+      const task = current.tasks[taskId] ?? { planned: 0, elapsed: 0 };
+      return {
+        ...current,
+        total: current.total + delta,
+        tasks: {
+          ...current.tasks,
+          [taskId]: {
+            planned: task.planned + delta,
+            elapsed: task.elapsed + (date < current.asOf ? delta : 0),
+          },
+        },
+      };
+    });
+  }
+
+  function progressLabel(todo: TodoRow) {
+    const elapsed = planning ? planning.tasks[todo.id]?.elapsed ?? 0 : undefined;
+    const percent = completionFromPlanning(elapsed, todo.estimated_minutes);
+    return percent === null ? "" : `${percent}% afgerond volgens planning`;
   }
 
   function nextWeek() {
@@ -397,7 +424,7 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
                           <div className="text-gray-900">{t.title}</div>
                           <div className="text-xs text-gray-500 flex gap-2 flex-wrap mt-1">
                             {t.estimated_minutes ? <span>Est: {minutesToHoursText(t.estimated_minutes)}</span> : null}
-                            <span>{todoProgress(t)}% afgerond</span>
+                            <span>{progressLabel(t)}</span>
                           </div>
                         </td>
 
@@ -469,7 +496,7 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
                           {t.title}
                         </div>
                         <div className="text-xs text-gray-500">
-                        {t.estimated_minutes ? `Est: ${minutesToHoursText(t.estimated_minutes)}` : "No estimate"} · {todoProgress(t)}% afgerond
+                        {t.estimated_minutes ? `Est: ${minutesToHoursText(t.estimated_minutes)}` : "No estimate"} {progressLabel(t)}
                        </div>
                       </div>
 

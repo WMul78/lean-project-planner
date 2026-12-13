@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Button from "@/app/components/Button";
+import { completionFromPlanning, type PlanningProgress } from "@/app/lib/planningProgress";
 import ProgressBar from "@/app/components/ProgressBar";
 import { supabase } from "@/lib/supabaseClient";
 import { getActiveWorkspace, requireUser, WorkspaceRole } from "@/app/lib/appContext";
@@ -56,8 +57,6 @@ type Task = {
   inserted_at: string;
   assigned_to: string | null;
   estimated_minutes: number | null;
-  is_done: boolean;
-  completion_percent: number | null;
   phase: string | null;
   sort_order: number | null;
 };
@@ -92,10 +91,6 @@ function hoursInputToMinutes(txt: string) {
   const n = Number(clean);
   if (!Number.isFinite(n) || n < 0) return null;
   return Math.round(n * 60);
-}
-
-function getCompletion(task: Task) {
-  return task.completion_percent ?? (task.is_done ? 100 : 0);
 }
 
 const taskSortOptions = {
@@ -147,7 +142,7 @@ export default function ProjectDetailPage() {
   const addInFlight = useRef(false);
   const [taskFormError, setTaskFormError] = useState("");
   const [taskLoadError, setTaskLoadError] = useState("");
-  const [schedule, setSchedule] = useState<{ total: number; tasks: Record<string, number> } | null>(null);
+  const [schedule, setSchedule] = useState<PlanningProgress | null>(null);
 
   // drag & drop state
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -194,8 +189,13 @@ useEffect(() => {
   const isStakeholder = useMemo(() => workspaceRole === "stakeholder", [workspaceRole]);
 
   const canReorder = canEditTodos && taskSort === "manual";
+  const getCompletion = useCallback((task: Task) => {
+    const elapsed = schedule ? schedule.tasks[task.id]?.elapsed ?? 0 : undefined;
+    return completionFromPlanning(elapsed, task.estimated_minutes);
+  }, [schedule]);
+
   const sortedTodos = useMemo(() => {
-    return todos.filter(task => !hideDoneTasks || getCompletion(task) < 100).sort((a, b) => {
+    return todos.filter(task => !hideDoneTasks || getCompletion(task) !== 100).sort((a, b) => {
       const byDate = Date.parse(a.inserted_at) - Date.parse(b.inserted_at);
       if (taskSort === "newest") return -byDate || b.id.localeCompare(a.id);
       if (taskSort === "oldest") return byDate || a.id.localeCompare(b.id);
@@ -203,7 +203,7 @@ useEffect(() => {
       const byPosition = (a.sort_order ?? Infinity) - (b.sort_order ?? Infinity);
       return byPosition || byDate || a.id.localeCompare(b.id);
     });
-  }, [todos, hideDoneTasks, taskSort]);
+  }, [todos, hideDoneTasks, taskSort, getCompletion]);
 
   const labelForUser = useCallback(
     (uid: string) => {
@@ -272,7 +272,7 @@ useEffect(() => {
   
   async function loadTodos() {
     const { data, error } = await supabase.from("todos")
-      .select("id,project_id,title,description,inserted_at,assigned_to,estimated_minutes,is_done,completion_percent,phase,sort_order")
+      .select("id,project_id,title,description,inserted_at,assigned_to,estimated_minutes,phase,sort_order")
       .eq("project_id", projectId);
     if (error) {
       console.error("Load tasks failed:", error);
@@ -284,7 +284,7 @@ useEffect(() => {
   }
 
   async function loadTotals(pid: string) {
-    const { data, error } = await supabase.rpc("project_schedule_totals", { p_project_id: pid });
+    const { data, error } = await supabase.rpc("planning_progress", { p_project_ids: [pid] });
     if (error) {
       console.error("Load schedule failed:", error);
       setSchedule(null);
@@ -526,25 +526,6 @@ useEffect(() => {
     }
   }
 
-  async function updateCompletion(task: Task, text: string) {
-    const value = Number(text);
-    if (!canEditTodos) return false;
-    if (!text.trim() || !Number.isInteger(value) || value < 0 || value > 100) {
-      alert("Vul een heel percentage van 0 tot en met 100 in.");
-      return false;
-    }
-    if (value === getCompletion(task)) return true;
-
-    const changes = { completion_percent: value, is_done: value === 100 };
-    const { error } = await supabase.from("todos").update(changes).eq("id", task.id).select("id").single();
-    if (error) {
-      alert("De voortgang is niet opgeslagen. " + error.message);
-      return false;
-    }
-    setTodos(current => current.map(item => item.id === task.id ? { ...item, ...changes } : item));
-    return true;
-  }
-
   async function removeTodo(todoId: string) {
     if (!canEditTodos) return;
 
@@ -666,8 +647,9 @@ async function updateTodoDescription(todoId: string, value: string) {
   }
 
   const estimate = todos.reduce((sum, task) => sum + (task.estimated_minutes ?? 0), 0);
-  const completion = todos.length
-    ? Math.floor(todos.reduce((sum, task) => sum + getCompletion(task), 0) / todos.length)
+  const percentages = todos.map(getCompletion).filter(value => value !== null);
+  const completion = percentages.length
+    ? Math.floor(percentages.reduce((sum, value) => sum + value, 0) / percentages.length)
     : null;
 
   const statusClass = `${badgeBase} ${badgeClassForStatus(project.status)}`;
@@ -719,7 +701,7 @@ async function updateTodoDescription(todoId: string, value: string) {
           <h2 className="font-semibold">Afgerond</h2>
           <div className="mt-2">
             {completion === null ? <p className="text-sm text-gray-500">Nog geen voortgang beschikbaar</p> :
-              <ProgressBar value={completion} label={`${completion}% afgerond · gemiddelde van alle taken`} />}
+              <ProgressBar value={completion} label={`${completion}% afgerond volgens planning`} />}
           </div>
         </div>
       </section>
@@ -786,6 +768,7 @@ async function updateTodoDescription(todoId: string, value: string) {
             </label>
           </div>
         </div>
+        <p className="mt-2 text-sm text-gray-500">Afgerond volgens planning is gebaseerd op de geplande uren van verstreken dagen.</p>
         {canReorder && <p className="mt-2 text-sm text-gray-500">Versleep taken om hun volgorde te wijzigen.</p>}
         {taskLoadError && <p className="mt-3 text-sm text-red-700" role="alert">{taskLoadError}</p>}
         <div className="mt-4 grid gap-2">
@@ -827,9 +810,6 @@ async function updateTodoDescription(todoId: string, value: string) {
                           {t.title}
                         </div>
                       <div className="mt-1 flex flex-wrap gap-2">
-                        <span className={metaBadgeClass()}>
-                          {completed === 100 ? "Afgerond" : completed === 0 ? "Niet gestart" : "In uitvoering"}
-                        </span>
                         {canShowPhaseOnTodos ? <span className={metaBadgeClass()}>phase: {t.phase ?? "—"}</span> : null}
                       </div>
                     </div>
@@ -919,29 +899,16 @@ async function updateTodoDescription(todoId: string, value: string) {
                   <div className="mt-4 grid gap-3 border-t pt-3 sm:grid-cols-2">
                     <div>
                       <p className="mb-1 text-sm font-medium">Ingepland</p>
-                      <PlanningAmount minutes={schedule ? schedule.tasks[t.id] ?? 0 : undefined} estimate={t.estimated_minutes ?? 0} />
+                      <PlanningAmount minutes={schedule ? schedule.tasks[t.id]?.planned ?? 0 : undefined} estimate={t.estimated_minutes ?? 0} />
                     </div>
                     <div>
-                      <ProgressBar value={completed} label={`${completed}% afgerond`} />
-                      {canEditTodos && (
-                        <label className="mt-2 flex items-center gap-2 text-sm">
-                          Afgerond (%)
-                          <input type="number" min={0} max={100} step={1} key={completed} defaultValue={completed}
-                            aria-label={`Afgerond percentage voor ${t.title}`}
-                            className="w-20 rounded-md border px-2 py-1"
-                            onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }}
-                            onBlur={async event => {
-                              const input = event.currentTarget;
-                              if (input.readOnly) return;
-                              input.readOnly = true;
-                              try {
-                                if (!(await updateCompletion(t, input.value))) input.value = String(completed);
-                              } finally {
-                                input.readOnly = false;
-                              }
-                            }}
-                          />
-                        </label>
+                      <p className="mb-1 text-sm font-medium">Verstreken planning</p>
+                      {completed === null ? (
+                        <p className="text-sm text-gray-500">
+                          {schedule ? `${minutesToHoursText(schedule.tasks[t.id]?.elapsed)} verstreken · geen schatting` : "Planning niet beschikbaar"}
+                        </p>
+                      ) : (
+                        <ProgressBar value={completed} label={`${minutesToHoursText(schedule?.tasks[t.id]?.elapsed)} / ${minutesToHoursText(t.estimated_minutes)} (${completed}% afgerond)`} />
                       )}
                     </div>
                   </div>

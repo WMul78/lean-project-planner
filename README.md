@@ -37,8 +37,8 @@ The easiest way to deploy your Next.js app is to use the [Vercel Platform](https
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
 
-## Taakformulier en taakvoortgang publiceren
+## Automatische taakvoortgang publiceren
 
-Voer vóór de frontend-deploy het volledige [SQL-script voor taakvoortgang](supabase/migrations/202612130002_task_progress.sql) uit in de Supabase SQL Editor. De migratie voegt een veld toe voor het afgeronde percentage en maakt de planningstotalen per project en taak beschikbaar. Bestaande taken met een expliciete afgerondmarkering blijven afgerond. Andere bestaande taken beginnen op 0% handmatige voortgang. De geplande uren blijven beschikbaar.
+Voer vóór de frontend-deploy het [SQL-script voor verstreken planning](supabase/migrations/202612130003_elapsed_task_planning.sql) uit in de Supabase SQL Editor. De voortgang wordt berekend uit de geplande uren op dagen vóór vandaag, in de tijdzone Europe/Amsterdam, gedeeld door de geschatte taakuren. De urenplanner bewaart datums per dag. Uren van vandaag tellen mee vanaf morgen. Handmatig ingevulde percentages worden bij deze berekening niet meer gebruikt.
 
-Test daarna de Vercel-preview. Voeg een taak met een schatting van 2 uur toe, plan 2 uur in de toekomst en stel de taakvoortgang in op 50%. Controleer dat de taak **100% ingepland** en **50% afgerond** toont, ook na herladen. Controleer ook dat afgeronde taken bij 100% worden verborgen als die optie aanstaat.
+Test de Vercel-preview met een taak van 4 uur. Plan 2 uur op een verstreken dag en 2 uur op een toekomstige dag. De taak hoort **100% ingepland** en **50% afgerond volgens planning** te tonen. Uren van vandaag mogen het afgeronde percentage nog niet verhogen. Bij een taak zonder schatting staan wel de verstreken uren, maar is er geen percentage.
