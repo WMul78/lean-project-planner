@@ -1,6 +1,6 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
-De module **Tijdregistratie** staat op `/time-tracking`. Zie [de Nederlandse livezetinstructies](docs/tijdregistratie-live-zetten.md) voor de vereiste Supabase-migratie en publicatie via GitHub/Vercel. Voer de databasemigratie uit voordat je de frontend publiceert.
+De module **Time Tracking** staat op `/time-tracking`. Zie [de Nederlandse livezetinstructies](docs/tijdregistratie-live-zetten.md) voor de vereiste Supabase-migratie en publicatie via GitHub/Vercel. Voer de databasemigratie uit voordat je de frontend publiceert.
 
 ## Getting Started
 
@@ -41,4 +41,4 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
 
 Voer vóór de frontend-deploy het [SQL-script voor verstreken planning](supabase/migrations/202612130003_elapsed_task_planning.sql) uit in de Supabase SQL Editor. De voortgang wordt berekend uit de geplande uren op dagen vóór vandaag, in de tijdzone Europe/Amsterdam, gedeeld door de geschatte taakuren. De urenplanner bewaart datums per dag. Uren van vandaag tellen mee vanaf morgen. Handmatig ingevulde percentages worden bij deze berekening niet meer gebruikt.
 
-Test de Vercel-preview met een taak van 4 uur. Plan 2 uur op een verstreken dag en 2 uur op een toekomstige dag. De taak hoort **100% ingepland** en **50% afgerond volgens planning** te tonen. Uren van vandaag mogen het afgeronde percentage nog niet verhogen. Bij een taak zonder schatting staan wel de verstreken uren, maar is er geen percentage.
+Test de Vercel-preview met een taak van 4 uur. Plan 2 uur op een verstreken dag en 2 uur op een toekomstige dag. De taak hoort **100% scheduled** en **50% complete based on planned hours** te tonen. Uren van vandaag mogen het afgeronde percentage nog niet verhogen. Bij een taak zonder schatting staan wel de verstreken uren, maar is er geen percentage.

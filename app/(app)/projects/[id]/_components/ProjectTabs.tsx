@@ -52,7 +52,7 @@ export default function ProjectTabs({
         </Button>
 
         <Button variant="outline" onClick={() => router.push(`/projects/${projectId}/hours`)}>
-          Uren plannen
+          Plan Hours
         </Button>
       </div>
 

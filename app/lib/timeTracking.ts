@@ -1,7 +1,7 @@
 export type Period = 'day' | 'week' | 'month' | 'quarter' | 'year';
 
 export const periodLabels: Record<Period, string> = {
-  day: 'Dag', week: 'Week', month: 'Maand', quarter: 'Kwartaal', year: 'Jaar',
+  day: 'Day', week: 'Week', month: 'Month', quarter: 'Quarter', year: 'Year',
 };
 
 export function amsterdamDate(now = new Date()): string {

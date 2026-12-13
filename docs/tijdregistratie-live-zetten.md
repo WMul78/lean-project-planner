@@ -1,6 +1,6 @@
 # Tijdregistratie live zetten
 
-De nieuwe pagina `/time-tracking` staat als **Tijdregistratie** in het desktopmenu en het mobiele menu. Je start en stopt je eigen werktijd, eventueel met een omschrijving. De timer blijft doorlopen als je de pagina sluit. Eén gebruiker kan één timer tegelijk hebben, over alle werkruimtes en apparaten heen.
+De nieuwe pagina `/time-tracking` staat als **Time Tracking** in het desktopmenu en het mobiele menu. Je start en stopt je eigen werktijd, eventueel met een omschrijving. De timer blijft doorlopen als je de pagina sluit. Eén gebruiker kan één timer tegelijk hebben, over alle werkruimtes en apparaten heen.
 
 Gestopte registraties staan in Supabase. Het overzicht toont totalen per dag, week (maandag–zondag), maand, kalenderkwartaal en jaar, met een uitsplitsing per dag en bladerbare registraties. Alle kalendergrenzen gebruiken Europe/Amsterdam, inclusief zomer- en wintertijd. Een lopende timer telt pas mee nadat hij is gestopt.
 
@@ -29,7 +29,7 @@ npm run build
 npm run dev
 ```
 
-Voer `npm run dev` uit nadat de build klaar is. Open `http://localhost:3000`, log in en kies **Tijdregistratie**. Je bestaande `.env.local` moet `NEXT_PUBLIC_SUPABASE_URL` en `NEXT_PUBLIC_SUPABASE_ANON_KEY` bevatten. Er zijn geen nieuwe omgevingsvariabelen nodig. Gebruik dezelfde bestaande variabelen op Vercel.
+Voer `npm run dev` uit nadat de build klaar is. Open `http://localhost:3000`, log in en kies **Time Tracking**. Je bestaande `.env.local` moet `NEXT_PUBLIC_SUPABASE_URL` en `NEXT_PUBLIC_SUPABASE_ANON_KEY` bevatten. Er zijn geen nieuwe omgevingsvariabelen nodig. Gebruik dezelfde bestaande variabelen op Vercel.
 
 ## 3. Via GitHub naar Vercel
 
@@ -53,7 +53,7 @@ Bron: [Vercel GitHub-deployments](https://vercel.com/docs/git/vercel-for-github)
 
 ## 4. Controle na publicatie
 
-1. Open **Tijdregistratie**, vul een omschrijving in en druk op **Start**.
+1. Open **Time Tracking**, vul een omschrijving in en druk op **Start**.
 2. Herlaad of sluit en heropen de app. De timer moet nog lopen.
 3. Open dezelfde pagina in een tweede tabblad. Er mag geen tweede timer worden aangemaakt. Tabbladen vernieuwen hun status bij focus en elke 30 seconden zolang ze zichtbaar zijn.
 4. Druk op **Stop**. De registratie moet in het overzicht verschijnen; de teller staat weer op nul.
@@ -61,7 +61,7 @@ Bron: [Vercel GitHub-deployments](https://vercel.com/docs/git/vercel-for-github)
 6. Log in als een andere gebruiker. Die mag jouw registraties niet zien.
 7. Test ook het mobiele navigatiemenu. Zie je oude inhoud in de geïnstalleerde PWA, herlaad de app of sluit en heropen hem.
 
-Als opslaan mislukt, staat er een foutmelding en kun je opnieuw proberen. Een herhaalde Stop bewaart dezelfde eindtijd. Na een onduidelijke netwerkfout kun je **Opnieuw laden** gebruiken om de opgeslagen timerstatus te controleren.
+Als opslaan mislukt, staat er een foutmelding en kun je opnieuw proberen. Een herhaalde Stop bewaart dezelfde eindtijd. Na een onduidelijke netwerkfout kun je **Reload** gebruiken om de opgeslagen timerstatus te controleren.
 
 ## Terugdraaien
 

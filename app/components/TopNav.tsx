@@ -191,7 +191,7 @@ export default function TopNav() {
             <NavLink href="/kanban" label="Kanban" />
             <NavLink href="/gantt" label="Gantt" />
             <NavLink href="/hours" label="Hours" />
-            <NavLink href="/time-tracking" label="Tijdregistratie" />
+            <NavLink href="/time-tracking" label="Time Tracking" />
           </div>
         </div>
 
@@ -216,7 +216,7 @@ export default function TopNav() {
                   <NavLink href="/kanban" label="Kanban" />
                   <NavLink href="/gantt" label="Gantt" />
                   <NavLink href="/hours" label="Hours" />
-            <NavLink href="/time-tracking" label="Tijdregistratie" />
+            <NavLink href="/time-tracking" label="Time Tracking" />
                 </div>
 
                 <div className="rounded-2xl border p-3">

@@ -60,7 +60,7 @@ function addDays(d: Date, n: number) {
 
 function minutesToHoursText(min: number) {
   const h = Math.round((min / 60) * 10) / 10;
-  return `${h}u`;
+  return `${h}h`;
 }
 
 function minutesToHoursInput(minutes?: number) {
@@ -68,7 +68,7 @@ function minutesToHoursInput(minutes?: number) {
 }
 
 function totalText(minutes: number) {
-  return `${Math.floor(minutes / 60)} u ${minutes % 60} min`;
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
 export default function HoursPlanner({ projectId }: { projectId?: string }) {
@@ -121,7 +121,7 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
         if (!user || signal.aborted) return;
         const ws = await getActiveWorkspace();
         if (signal.aborted) return;
-        if (!ws) throw new Error("Kies eerst een werkruimte bij Projects.");
+        if (!ws) throw new Error("Select a workspace in Projects first.");
 
         const projectsQuery = supabase.from("projects")
           .select("id,name,status").eq("workspace_id", ws.workspaceId);
@@ -133,7 +133,7 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
         if (projectError) throw projectError;
         const projectRows = (projects ?? []) as ProjectRow[];
         if (projectId && !projectRows.length) {
-          throw new Error("Dit project is niet beschikbaar in de huidige werkruimte.");
+          throw new Error("This project is unavailable in the current workspace.");
         }
 
         const projectsById = new Map(projectRows.map(project => [project.id, project]));
@@ -185,7 +185,7 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
       } catch (error) {
         if (!signal.aborted) {
           console.error("Could not load hours planner:", error);
-          setLoadError(error instanceof Error ? error.message : "De uren konden niet worden geladen. Vernieuw de pagina en probeer het opnieuw.");
+          setLoadError(error instanceof Error ? error.message : "Could not load planned hours. Refresh the page and try again.");
         }
       } finally {
         if (!signal.aborted) setLoading(false);
@@ -207,7 +207,7 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
     const minutes = value === "" ? 0 : Math.round(Number(value) * 60);
     if (!Number.isSafeInteger(minutes) || minutes < 0 || minutes > 2147483647 || (minutes === 0 && value !== "" && Number(value) !== 0)) {
       input.value = original;
-      setSaveError("Vul een geldig aantal uren in, bijvoorbeeld 1,5. Maak het veld leeg om de uren te wissen.");
+      setSaveError("Enter a valid number of hours, such as 1.5. Clear the field to remove the hours.");
       return;
     }
     if (!minutes && !existing) {
@@ -252,7 +252,7 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
     } catch (error) {
       console.error("Could not save planned hours:", error);
       input.value = original;
-      setSaveError("De uren zijn niet opgeslagen. Probeer het opnieuw.");
+      setSaveError("Could not save the hours. Try again.");
     } finally {
       setPendingSaves(count => count - 1);
     }
@@ -294,7 +294,7 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
   function progressLabel(todo: TodoRow) {
     const elapsed = planning ? planning.tasks[todo.id]?.elapsed ?? 0 : undefined;
     const percent = completionFromPlanning(elapsed, todo.estimated_minutes);
-    return percent === null ? "" : `${percent}% afgerond volgens planning`;
+    return percent === null ? "" : `${percent}% complete based on planned hours`;
   }
 
   function nextWeek() {
@@ -324,24 +324,24 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
     <main className="p-4 sm:p-6 max-w-6xl mx-auto">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold">Urenplanning{projectName && ` · ${projectName}`}</h1>
-          <p className="mt-1 text-sm text-gray-500">Week van {iso(weekStart)}</p>
+          <h1 className="text-2xl font-semibold">Hours Planner{projectName && ` · ${projectName}`}</h1>
+          <p className="mt-1 text-sm text-gray-500">Week of {iso(weekStart)}</p>
         </div>
         <Button variant="outline" disabled={pendingSaves > 0}
           onClick={() => router.push(projectId ? `/projects/${projectId}` : "/projects")}>
-          {projectId ? "← Terug naar project" : "← Projecten"}
+          {projectId ? "← Back to project" : "← Projects"}
         </Button>
       </header>
 
-      <section aria-label="Mijn weektotalen" className="sticky top-[72px] z-20 mt-4 flex flex-wrap gap-x-6 gap-y-1 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-950 shadow-sm">
-        <p role="status">Mijn weektotaal in deze werkruimte: <strong>{loading ? "Laden…" : loadError ? "—" : totalText(weekTotal)}</strong></p>
-        {projectId && <p>Dit project: <strong>{loading ? "Laden…" : loadError ? "—" : totalText(projectTotal)}</strong></p>}
+      <section aria-label="My weekly totals" className="sticky top-[72px] z-20 mt-4 flex flex-wrap gap-x-6 gap-y-1 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-950 shadow-sm">
+        <p role="status">My weekly total in this workspace: <strong>{loading ? "Loading…" : loadError ? "—" : totalText(weekTotal)}</strong></p>
+        {projectId && <p>This project: <strong>{loading ? "Loading…" : loadError ? "—" : totalText(projectTotal)}</strong></p>}
       </section>
       {saveError && <p role="alert" className="mt-3 text-sm text-red-700">{saveError}</p>}
       {loadError && <p role="alert" className="mt-3 text-sm text-red-700">{loadError}</p>}
 
       {!loading && !loadError && <>
-      <p className="mt-4 text-sm text-gray-500">Vul uren per taak in, bijvoorbeeld 1,5. De invoer wordt opgeslagen zodra je het veld verlaat.</p>
+      <p className="mt-4 text-sm text-gray-500">Enter hours for each task, such as 1.5. Changes are saved when you leave the field.</p>
 
       {/* Week nav */}
       <section className="mt-5 border rounded-lg bg-white p-4">
@@ -444,7 +444,7 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
                                 key={key + "|" + val}
                                 defaultValue={val}
                                 inputMode="decimal"
-                                aria-label={`Uren voor ${t.title} op ${dISO}`}
+                                aria-label={`Hours for ${t.title} on ${dISO}`}
                                 onBlur={(e) => saveInput(t, dISO, e.currentTarget)}
                                 onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
                               />
@@ -506,7 +506,7 @@ export default function HoursPlanner({ projectId }: { projectId?: string }) {
                         key={key + "|" + val}
                                 defaultValue={val}
                                 inputMode="decimal"
-                                aria-label={`Uren voor ${t.title} op ${mobileDayISO}`}
+                                aria-label={`Hours for ${t.title} on ${mobileDayISO}`}
                                 onBlur={(e) => saveInput(t, mobileDayISO, e.currentTarget)}
                                 onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
                       />

@@ -94,10 +94,10 @@ function hoursInputToMinutes(txt: string) {
 }
 
 const taskSortOptions = {
-  newest: "Nieuwste eerst",
-  oldest: "Oudste eerst",
-  title: "Titel (A–Z)",
-  manual: "Handmatige volgorde",
+  newest: "Newest first",
+  oldest: "Oldest first",
+  title: "Title (A–Z)",
+  manual: "Manual order",
 };
 type TaskSort = keyof typeof taskSortOptions;
 
@@ -112,11 +112,11 @@ function clampPhase(projectType: ProjectType | null | undefined, phase: string |
 }
 
 function PlanningAmount({ minutes, estimate }: { minutes?: number; estimate: number }) {
-  if (minutes === undefined) return <p className="text-sm text-gray-500">Planning niet beschikbaar</p>;
-  if (estimate <= 0) return <p className="text-sm">{minutesToHoursText(minutes)} ingepland · geen schatting</p>;
+  if (minutes === undefined) return <p className="text-sm text-gray-500">Schedule unavailable</p>;
+  if (estimate <= 0) return <p className="text-sm">{minutesToHoursText(minutes)} scheduled · no estimate</p>;
   const percent = Math.floor(minutes / estimate * 100);
   return <ProgressBar value={Math.min(100, percent)}
-    label={`${minutesToHoursText(minutes)} / ${minutesToHoursText(estimate)} (${percent}% ingepland)`} />;
+    label={`${minutesToHoursText(minutes)} / ${minutesToHoursText(estimate)} (${percent}% scheduled)`} />;
 }
 
 export default function ProjectDetailPage() {
@@ -199,7 +199,7 @@ useEffect(() => {
       const byDate = Date.parse(a.inserted_at) - Date.parse(b.inserted_at);
       if (taskSort === "newest") return -byDate || b.id.localeCompare(a.id);
       if (taskSort === "oldest") return byDate || a.id.localeCompare(b.id);
-      if (taskSort === "title") return a.title.localeCompare(b.title, "nl") || -byDate;
+      if (taskSort === "title") return a.title.localeCompare(b.title, "en") || -byDate;
       const byPosition = (a.sort_order ?? Infinity) - (b.sort_order ?? Infinity);
       return byPosition || byDate || a.id.localeCompare(b.id);
     });
@@ -276,7 +276,7 @@ useEffect(() => {
       .eq("project_id", projectId);
     if (error) {
       console.error("Load tasks failed:", error);
-      setTaskLoadError("De taken konden niet worden geladen. Controleer of de Supabase-migratie voor taakvoortgang is uitgevoerd.");
+      setTaskLoadError("Could not load tasks. Check that the task progress migration has been applied in Supabase.");
       return;
     }
     setTaskLoadError("");
@@ -495,7 +495,7 @@ useEffect(() => {
     const hours = String(values.get("hours") ?? "").trim();
     const minutes = hoursInputToMinutes(hours);
     if (!title || (hours && (minutes === null || !Number.isSafeInteger(minutes) || minutes > 2147483647))) {
-      setTaskFormError(!title ? "Vul een titel in." : "Vul een geldige urenschatting in, bijvoorbeeld 1,5.");
+      setTaskFormError(!title ? "Enter a title." : "Enter a valid estimate in hours, such as 1.5.");
       return;
     }
 
@@ -515,7 +515,7 @@ useEffect(() => {
         phase: clampPhase(project.project_type, String(values.get("phase") ?? "")),
       });
       if (error) {
-        setTaskFormError("De taak kon niet worden toegevoegd. " + error.message);
+        setTaskFormError("Could not add the task. " + error.message);
         return;
       }
       form.reset();
@@ -692,50 +692,50 @@ async function updateTodoDescription(todoId: string, value: string) {
         </div>
       </header>
 
-      <section className="mt-6 grid gap-4 rounded-lg border bg-white p-4 sm:grid-cols-2" aria-label="Projectvoortgang">
+      <section className="mt-6 grid gap-4 rounded-lg border bg-white p-4 sm:grid-cols-2" aria-label="Project progress">
         <div>
-          <h2 className="font-semibold">Ingepland</h2>
+          <h2 className="font-semibold">Scheduled</h2>
           <div className="mt-2"><PlanningAmount minutes={schedule?.total} estimate={estimate} /></div>
         </div>
         <div>
-          <h2 className="font-semibold">Afgerond</h2>
+          <h2 className="font-semibold">Completion</h2>
           <div className="mt-2">
-            {completion === null ? <p className="text-sm text-gray-500">Nog geen voortgang beschikbaar</p> :
-              <ProgressBar value={completion} label={`${completion}% afgerond volgens planning`} />}
+            {completion === null ? <p className="text-sm text-gray-500">No progress available yet</p> :
+              <ProgressBar value={completion} label={`${completion}% complete based on planned hours`} />}
           </div>
         </div>
       </section>
 
       {canEditTodos && (
         <section className="mt-6 rounded-lg border border-blue-200 bg-blue-50 p-4 text-gray-900" aria-labelledby="new-task-heading">
-          <h2 id="new-task-heading" className="font-semibold">Nieuwe taak</h2>
+          <h2 id="new-task-heading" className="font-semibold">New task</h2>
           <form onSubmit={addTodo} key={projectId} className="mt-3">
             <fieldset disabled={addingTask} className="grid gap-3">
               <label className="grid gap-1 text-sm font-medium">
-                Titel
-                <input name="title" className={taskFieldClass} placeholder="Wat moet er gebeuren?" required />
+                Title
+                <input name="title" className={taskFieldClass} placeholder="What needs to be done?" required />
               </label>
               <label className="grid gap-1 text-sm font-medium">
-                Omschrijving (optioneel)
+                Description (optional)
                 <textarea name="description" rows={2} className={taskFieldClass} />
               </label>
               <div className="grid gap-3 sm:grid-cols-3">
                 <label className="grid gap-1 text-sm font-medium">
-                  Geschatte uren
-                  <input name="hours" inputMode="decimal" placeholder="Bijv. 1,5" className={taskFieldClass} />
+                  Estimated hours
+                  <input name="hours" inputMode="decimal" placeholder="e.g. 1.5" className={taskFieldClass} />
                 </label>
                 <label className="grid gap-1 text-sm font-medium">
-                  Toewijzen aan
+                  Assign to
                   <select name="assignee" className={taskFieldClass}>
-                    <option value="">Niet toegewezen</option>
+                    <option value="">Unassigned</option>
                     {members.map(member => <option key={member.id} value={member.id}>{member.full_name}</option>)}
                   </select>
                 </label>
                 {canShowPhaseOnTodos && (
                   <label className="grid gap-1 text-sm font-medium">
-                    Fase
+                    Phase
                     <select name="phase" defaultValue={clampPhase(project.project_type, project.phase) ?? ""} className={taskFieldClass}>
-                      <option value="">Geen fase</option>
+                      <option value="">No phase</option>
                       {PHASES[project.project_type as Exclude<ProjectType, "standard">].map(phase =>
                         <option key={phase.value} value={phase.value}>{phase.label}</option>
                       )}
@@ -744,7 +744,7 @@ async function updateTodoDescription(todoId: string, value: string) {
                 )}
               </div>
               {taskFormError && <p role="alert" className="text-sm text-red-700">{taskFormError}</p>}
-              <div><Button type="submit" variant="cta" disabled={addingTask}>{addingTask ? "Taak opslaan…" : "Taak toevoegen"}</Button></div>
+              <div><Button type="submit" variant="cta" disabled={addingTask}>{addingTask ? "Saving…" : "Add task"}</Button></div>
             </fieldset>
           </form>
         </section>
@@ -752,10 +752,10 @@ async function updateTodoDescription(todoId: string, value: string) {
 
       <section className="mt-6 rounded-lg border bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-semibold">Taken</h2>
+          <h2 className="font-semibold">Tasks</h2>
           <div className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-2 text-sm">
-              Sorteren
+              Sort by
               <select value={taskSort} className="rounded-md border px-2 py-1"
                 onChange={event => setTaskSort(event.target.value as TaskSort)}>
                 {Object.entries(taskSortOptions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -764,12 +764,12 @@ async function updateTodoDescription(todoId: string, value: string) {
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" className="accent-blue-600" checked={hideDoneTasks}
                 onChange={event => setHideDoneTasks(event.target.checked)} />
-              Afgeronde taken verbergen
+              Hide completed tasks
             </label>
           </div>
         </div>
-        <p className="mt-2 text-sm text-gray-500">Afgerond volgens planning is gebaseerd op de geplande uren van verstreken dagen.</p>
-        {canReorder && <p className="mt-2 text-sm text-gray-500">Versleep taken om hun volgorde te wijzigen.</p>}
+        <p className="mt-2 text-sm text-gray-500">Completion is calculated from hours scheduled before today.</p>
+        {canReorder && <p className="mt-2 text-sm text-gray-500">Drag and drop tasks to reorder them.</p>}
         {taskLoadError && <p className="mt-3 text-sm text-red-700" role="alert">{taskLoadError}</p>}
         <div className="mt-4 grid gap-2">
           {sortedTodos.length === 0 ? (
@@ -898,17 +898,17 @@ async function updateTodoDescription(todoId: string, value: string) {
 
                   <div className="mt-4 grid gap-3 border-t pt-3 sm:grid-cols-2">
                     <div>
-                      <p className="mb-1 text-sm font-medium">Ingepland</p>
+                      <p className="mb-1 text-sm font-medium">Scheduled</p>
                       <PlanningAmount minutes={schedule ? schedule.tasks[t.id]?.planned ?? 0 : undefined} estimate={t.estimated_minutes ?? 0} />
                     </div>
                     <div>
-                      <p className="mb-1 text-sm font-medium">Verstreken planning</p>
+                      <p className="mb-1 text-sm font-medium">Elapsed scheduled hours</p>
                       {completed === null ? (
                         <p className="text-sm text-gray-500">
-                          {schedule ? `${minutesToHoursText(schedule.tasks[t.id]?.elapsed)} verstreken · geen schatting` : "Planning niet beschikbaar"}
+                          {schedule ? `${minutesToHoursText(schedule.tasks[t.id]?.elapsed)} elapsed · no estimate` : "Schedule unavailable"}
                         </p>
                       ) : (
-                        <ProgressBar value={completed} label={`${minutesToHoursText(schedule?.tasks[t.id]?.elapsed)} / ${minutesToHoursText(t.estimated_minutes)} (${completed}% afgerond)`} />
+                        <ProgressBar value={completed} label={`${minutesToHoursText(schedule?.tasks[t.id]?.elapsed)} / ${minutesToHoursText(t.estimated_minutes)} (${completed}% complete)`} />
                       )}
                     </div>
                   </div>
