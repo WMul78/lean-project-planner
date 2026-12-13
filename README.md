@@ -1,5 +1,7 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+De module **Tijdregistratie** staat op `/time-tracking`. Zie [de Nederlandse livezetinstructies](docs/tijdregistratie-live-zetten.md) voor de vereiste Supabase-migratie en publicatie via GitHub/Vercel. Voer de databasemigratie uit voordat je de frontend publiceert.
+
 ## Getting Started
 
 First, run the development server:
